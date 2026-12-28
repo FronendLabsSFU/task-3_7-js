@@ -117,30 +117,208 @@ function getRequestParams(page) {
 
 // ПЕРЕНОС из 3.6: вместо render(state) вызывайте renderApp().
 async function loadCatalog({ mode = "replace" } = {}) {
-  throw new Error("Перенесите loadCatalog() из задания 3.6");
+  const isAppend = mode === "append";
+
+  if (
+    isAppend &&
+    (!state.catalog.hasNextPage || state.catalog.isLoadingMore)
+  ) {
+    return;
+  }
+
+  catalogRequestController?.abort();
+
+  const controller = new AbortController();
+  catalogRequestController = controller;
+
+  const page = isAppend ? state.catalog.page + 1 : 1;
+  const requestParams = getRequestParams(page);
+  const requestUrl = createProductsUrl(requestParams);
+  const requestPath = `${requestUrl.pathname}${requestUrl.search}`;
+
+  if (isAppend) {
+    state = {
+      ...state,
+      catalog: {
+        ...state.catalog,
+        isLoadingMore: true,
+        loadMoreError: null,
+        requestPath,
+      },
+    };
+  } else {
+    state = {
+      ...state,
+      catalog: {
+        ...state.catalog,
+        status: "loading",
+        items: [],
+        summary: null,
+        page: 0,
+        error: null,
+        isLoadingMore: false,
+        loadMoreError: null,
+        requestPath,
+      },
+    };
+  }
+
+  renderApp();
+
+  try {
+    const result = await getProducts({
+      ...requestParams,
+      signal: controller.signal,
+    });
+
+    if (catalogRequestController !== controller) {
+      return;
+    }
+
+    const items = isAppend
+      ? [...state.catalog.items, ...result.items]
+      : result.items;
+
+    state = {
+      ...state,
+      catalog: {
+        ...state.catalog,
+        status: items.length === 0 ? "empty" : "success",
+        items,
+        summary: result.summary,
+        page: result.pagination.page,
+        totalPages: result.pagination.totalPages,
+        totalItems: result.pagination.totalItems,
+        hasNextPage: result.pagination.hasNextPage,
+        error: null,
+        isLoadingMore: false,
+        loadMoreError: null,
+        requestPath,
+      },
+    };
+    renderApp();
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      return;
+    }
+
+    if (catalogRequestController !== controller) {
+      return;
+    }
+
+    if (isAppend) {
+      state = {
+        ...state,
+        catalog: {
+          ...state.catalog,
+          isLoadingMore: false,
+          loadMoreError: getErrorMessage(error),
+        },
+      };
+    } else {
+      state = {
+        ...state,
+        catalog: {
+          ...state.catalog,
+          status: "error",
+          items: [],
+          summary: null,
+          page: 0,
+          totalPages: 0,
+          totalItems: 0,
+          hasNextPage: false,
+          error: getErrorMessage(error),
+          isLoadingMore: false,
+          loadMoreError: null,
+        },
+      };
+    }
+
+    renderApp();
+  } finally {
+    if (catalogRequestController === controller) {
+      catalogRequestController = null;
+    }
+  }
 }
 
 async function loadProductDetails(productId) {
   // TODO: реализуйте route-specific request lifecycle:
   // AbortController → loading → await getProductById() →
   // success / not-found / error → stale request guard → finally.
-  console.log("loadProductDetails():", {
-    productId,
-    currentRoute: state.route,
-    previousController: productRequestController,
-  });
+  productRequestController?.abort();
+
+  const controller = new AbortController();
+  productRequestController = controller;
+  const requestPath = `/api/products/${productId}`;
 
   state = {
     ...state,
     product: {
-      status: "idle",
+      status: "loading",
       productId,
       data: null,
       error: null,
-      requestPath: `/api/products/${productId}`,
+      requestPath,
     },
   };
   renderApp();
+
+  try {
+    const product = await getProductById(productId, {
+      signal: controller.signal,
+    });
+
+    if (productRequestController !== controller) {
+      return;
+    }
+
+    if (state.route.name !== "product" || state.route.params.productId !== productId) {
+      return;
+    }
+
+    state = {
+      ...state,
+      product: {
+        status: "success",
+        productId,
+        data: product,
+        error: null,
+        requestPath,
+      },
+    };
+    renderApp();
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      return;
+    }
+
+    if (productRequestController !== controller) {
+      return;
+    }
+
+    if (state.route.name !== "product" || state.route.params.productId !== productId) {
+      return;
+    }
+
+    const isNotFound = error instanceof ApiError && error.status === 404;
+
+    state = {
+      ...state,
+      product: {
+        status: isNotFound ? "not-found" : "error",
+        productId,
+        data: null,
+        error: isNotFound ? null : getErrorMessage(error),
+        requestPath,
+      },
+    };
+    renderApp();
+  } finally {
+    if (productRequestController === controller) {
+      productRequestController = null;
+    }
+  }
 }
 
 const debouncedReloadCatalog = debounce(() => {
@@ -174,33 +352,63 @@ function commitCart(nextCart, message) {
   };
 
   // ПЕРЕНОС из 3.6: сохраните state.cart через writeCartSnapshot().
+  writeCartSnapshot(state.cart);
   renderApp();
   announce(message);
 }
 
 // ПЕРЕНОС из 3.6: без изменений.
 function handleSearchInput() {
-  throw new Error("Перенесите handleSearchInput() из задания 3.6");
+  commitFilters(readCatalogOptions(), "replace", { debounced: true });
 }
 
 // ПЕРЕНОС из 3.6: без изменений.
 function handleDiscreteFilterChange() {
-  throw new Error("Перенесите handleDiscreteFilterChange() из задания 3.6");
+  commitFilters(readCatalogOptions(), "push");
 }
 
 // ПЕРЕНОС из 3.6: без изменений.
 function handleResetFilters() {
-  throw new Error("Перенесите handleResetFilters() из задания 3.6");
+  ui.filtersForm.reset();
+  commitFilters({ ...DEFAULT_FILTERS }, "push");
 }
 
 // ПЕРЕНОС из 3.6: без изменений.
 function handleLoadMore() {
-  throw new Error("Перенесите handleLoadMore() из задания 3.6");
+  if (!state.catalog.hasNextPage || state.catalog.isLoadingMore) {
+    return;
+  }
+
+  loadCatalog({ mode: "append" });
 }
 
 // ПЕРЕНОС из 3.6: без изменений.
 function handleCatalogClick(event) {
-  throw new Error("Перенесите handleCatalogClick() из задания 3.6");
+  if (!(event.target instanceof Element)) {
+    return;
+  }
+
+  const actionButton = event.target.closest('[data-action="add-to-cart"]');
+
+  if (!actionButton) {
+    return;
+  }
+
+  const productCard = actionButton.closest("[data-product-id]");
+
+  if (!productCard) {
+    return;
+  }
+
+  const productId = Number(productCard.dataset.productId);
+  const product = state.catalog.items.find((item) => item.id === productId);
+
+  if (!product || product.stock === 0) {
+    return;
+  }
+
+  const nextCart = addItem(state.cart, product);
+  commitCart(nextCart, `${product.title} добавлен в корзину`);
 }
 
 function handleProductClick() {
@@ -218,17 +426,83 @@ function handleProductClick() {
 
 // ПЕРЕНОС из 3.6: без изменений.
 function handleCartClick(event) {
-  throw new Error("Перенесите handleCartClick() из задания 3.6");
+  if (!(event.target instanceof Element)) {
+    return;
+  }
+
+  const actionButton = event.target.closest("[data-action]");
+
+  if (!actionButton) {
+    return;
+  }
+
+  const cartElement = actionButton.closest("[data-product-id]");
+
+  if (!cartElement) {
+    return;
+  }
+
+  const productId = Number(cartElement.dataset.productId);
+  const cartItem = state.cart.items.find((item) => item.productId === productId);
+
+  if (!cartItem) {
+    return;
+  }
+
+  const action = actionButton.dataset.action;
+  let nextCart = state.cart;
+  let message = "";
+
+  if (action === "increase-quantity") {
+    nextCart = changeQuantity(state.cart, productId, cartItem.quantity + 1);
+    message = `Количество ${cartItem.title} увеличено`;
+  } else if (action === "decrease-quantity") {
+    nextCart = changeQuantity(state.cart, productId, cartItem.quantity - 1);
+    message =
+      cartItem.quantity === 1
+        ? `${cartItem.title} удалён из корзины`
+        : `Количество ${cartItem.title} уменьшено`;
+  } else if (action === "remove-item") {
+    nextCart = removeItem(state.cart, productId);
+    message = `${cartItem.title} удалён из корзины`;
+  } else {
+    return;
+  }
+
+  commitCart(nextCart, message);
 }
 
 // ПЕРЕНОС из 3.6: без изменений.
 function handlePromoSubmit(event) {
-  throw new Error("Перенесите handlePromoSubmit() из задания 3.6");
+  event.preventDefault();
+
+  const formData = new FormData(ui.promoForm);
+  const values = Object.fromEntries(formData);
+  const nextCart = applyPromoCode(state.cart, values.promoCode);
+
+  if (nextCart.promoCode) {
+    commitCart(nextCart, `Промокод ${nextCart.promoCode} применён`);
+    ui.promoMessage.textContent = `Промокод ${nextCart.promoCode} применён.`;
+    ui.promoMessage.dataset.state = "success";
+    return;
+  }
+
+  commitCart(nextCart, "Промокод не найден");
+  ui.promoMessage.textContent = "Промокод не найден.";
+  ui.promoMessage.dataset.state = "error";
 }
 
 // ПЕРЕНОС из 3.6: без изменений.
 function handleClearCart() {
-  throw new Error("Перенесите handleClearCart() из задания 3.6");
+  const nextCart = {
+    items: [],
+    promoCode: null,
+  };
+
+  ui.promoForm.reset();
+  ui.promoMessage.textContent = "";
+  delete ui.promoMessage.dataset.state;
+  commitCart(nextCart, "Корзина очищена");
 }
 
 function handleScenarioChange() {
@@ -243,7 +517,6 @@ function activateRoute({ focus = false } = {}) {
   // Ветка каталога готова. Расширьте эту функцию для
   // product, cart и not-found, а также отменяйте ненужные запросы.
   const route = matchRoute(new URL(window.location.href));
-  console.log("activateRoute():", route);
 
   state = {
     ...state,
@@ -251,6 +524,9 @@ function activateRoute({ focus = false } = {}) {
   };
 
   if (route.name === "catalog") {
+    productRequestController?.abort();
+    productRequestController = null;
+
     const filters = readFiltersFromUrl(route.url, availableCategories);
     state = {
       ...state,
@@ -260,7 +536,34 @@ function activateRoute({ focus = false } = {}) {
     syncFilterControls(filters);
     renderApp();
     loadCatalog({ mode: "replace" });
+  } else if (route.name === "product") {
+    catalogRequestController?.abort();
+    catalogRequestController = null;
+
+    const productId = route.params.productId;
+    const fromCatalog = history.state?.fromCatalog;
+
+    state = {
+      ...state,
+      catalogReturnUrl:
+        typeof fromCatalog === "string" && fromCatalog.startsWith("/catalog")
+          ? fromCatalog
+          : state.catalogReturnUrl,
+      product: {
+        status: "idle",
+        productId,
+        data: null,
+        error: null,
+        requestPath: `/api/products/${productId}`,
+      },
+    };
+    renderApp();
+    loadProductDetails(productId);
   } else {
+    catalogRequestController?.abort();
+    catalogRequestController = null;
+    productRequestController?.abort();
+    productRequestController = null;
     renderApp();
   }
 
@@ -277,19 +580,36 @@ function handleDocumentClick(event) {
   // 4. запишите URL через navigate();
   // 5. явно вызовите activateRoute(), потому что pushState()
   //    сам не создаёт событие popstate.
-  console.log("handleDocumentClick():", {
-    target: event.target,
-    pathname: window.location.pathname,
+  if (!(event.target instanceof Element)) {
+    return;
+  }
+
+  const anchor = event.target.closest("a[data-link]");
+
+  if (!anchor || !shouldHandleNavigation(event, anchor)) {
+    return;
+  }
+
+  event.preventDefault();
+
+  const targetUrl = new URL(anchor.href, window.location.href);
+  const nextRoute = matchRoute(targetUrl);
+  const historyState =
+    state.route.name === "catalog" && nextRoute.name === "product"
+      ? {
+          fromCatalog: `${window.location.pathname}${window.location.search}`,
+        }
+      : null;
+
+  navigate(`${targetUrl.pathname}${targetUrl.search}`, {
+    state: historyState,
   });
+  activateRoute({ focus: true });
 }
 
-function handlePopState(event) {
+function handlePopState() {
   // TODO: прочитайте новый window.location и восстановите экран.
-  console.log("popstate:", {
-    event,
-    location: window.location.href,
-    historyState: history.state,
-  });
+  activateRoute({ focus: true });
 }
 
 async function restoreCart() {
@@ -367,6 +687,10 @@ ui.sort.addEventListener("change", handleDiscreteFilterChange);
 ui.resetFilters.addEventListener("click", handleResetFilters);
 ui.productAddToCart.addEventListener("click", handleProductClick);
 // ПЕРЕНОС из 3.6: четыре listeners каталога, корзины, промокода и очистки.
+ui.grid.addEventListener("click", handleCatalogClick);
+ui.cartList.addEventListener("click", handleCartClick);
+ui.promoForm.addEventListener("submit", handlePromoSubmit);
+ui.clearCart.addEventListener("click", handleClearCart);
 ui.catalogRetry.addEventListener("click", () => loadCatalog({ mode: "replace" }));
 ui.productRetry.addEventListener("click", () => {
   if (state.route.name === "product") {

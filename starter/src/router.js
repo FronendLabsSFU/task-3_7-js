@@ -22,7 +22,18 @@ export function matchRoute(input) {
   // 2. извлеките положительный целочисленный productId;
   // 3. распознайте /cart;
   // 4. для остальных pathname верните not-found.
-  console.log("matchRoute(): неизвестный pathname", pathname);
+  const productMatch = pathname.match(/^\/catalog\/([1-9]\d*)$/);
+
+  if (productMatch) {
+    return createRoute("product", url, {
+      productId: Number(productMatch[1]),
+    });
+  }
+
+  if (pathname === "/cart") {
+    return createRoute("cart", url);
+  }
+
   return createRoute("not-found", url);
 }
 
@@ -30,21 +41,45 @@ export function shouldHandleNavigation(event, anchor) {
   // TODO: верните true только для обычного клика по внутренней ссылке
   // с атрибутом data-link. Не ломайте Ctrl/Cmd+Click, target="_blank"
   // и ссылки с download.
-  console.log("shouldHandleNavigation():", {
-    event,
-    anchor,
-  });
-  return false;
+  if (!(anchor instanceof HTMLAnchorElement) || !anchor.hasAttribute("data-link")) {
+    return false;
+  }
+
+  if (event.defaultPrevented) {
+    return false;
+  }
+
+  if (event.button !== 0) {
+    return false;
+  }
+
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+    return false;
+  }
+
+  if (anchor.target && anchor.target !== "_self") {
+    return false;
+  }
+
+  if (anchor.hasAttribute("download")) {
+    return false;
+  }
+
+  const targetUrl = new URL(anchor.href, window.location.href);
+
+  return targetUrl.origin === window.location.origin;
 }
 
 export function navigate(to, { replace = false, state = null } = {}) {
   // TODO: создайте URL и вызовите history.pushState() либо
   // history.replaceState(). Помните: эти методы сами не вызывают popstate.
-  console.log("navigate():", {
-    to,
-    replace,
-    state,
-  });
+  const url = new URL(to, window.location.href);
 
-  return new URL(to, window.location.href);
+  if (replace) {
+    history.replaceState(state, "", url);
+  } else {
+    history.pushState(state, "", url);
+  }
+
+  return url;
 }

@@ -17,7 +17,19 @@ async function readErrorMessage(response) {
 
 // ПЕРЕНОС из 3.6: без изменений.
 export async function requestJson(url, { signal } = {}) {
-  throw new Error("Перенесите requestJson() из задания 3.6");
+  const response = await fetch(url, {
+    signal,
+    headers: {
+      Accept: "application/json",
+    },
+  });
+
+  if (!response.ok) {
+    const message = await readErrorMessage(response);
+    throw new ApiError(message, response.status);
+  }
+
+  return response.json();
 }
 
 // ПЕРЕНОС из 3.6: без изменений.
@@ -30,12 +42,39 @@ export function createProductsUrl({
   limit = 6,
   scenario = "normal",
 } = {}) {
-  throw new Error("Перенесите createProductsUrl() из задания 3.6");
+  const url = new URL("/api/products", window.location.origin);
+  const trimmedQuery = String(query ?? "").trim();
+
+  if (trimmedQuery) {
+    url.searchParams.set("query", trimmedQuery);
+  }
+
+  if (category && category !== "all") {
+    url.searchParams.set("category", category);
+  }
+
+  if (onlyInStock) {
+    url.searchParams.set("stock", "1");
+  }
+
+  if (sort && sort !== "default") {
+    url.searchParams.set("sort", sort);
+  }
+
+  url.searchParams.set("page", String(page));
+  url.searchParams.set("limit", String(limit));
+
+  if (scenario && scenario !== "normal") {
+    url.searchParams.set("scenario", scenario);
+  }
+
+  return url;
 }
 
 // ПЕРЕНОС из 3.6: без изменений.
 export function getProducts({ signal, ...params } = {}) {
-  throw new Error("Перенесите getProducts() из задания 3.6");
+  const url = createProductsUrl(params);
+  return requestJson(url, { signal });
 }
 
 export function getCategories({ signal } = {}) {

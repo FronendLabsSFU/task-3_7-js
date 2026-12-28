@@ -42,10 +42,29 @@ function normalizeSnapshot(value) {
 
 // ПЕРЕНОС из 3.6: без изменений.
 export function readCartSnapshot() {
-  throw new Error("Перенесите readCartSnapshot() из задания 3.6");
+  const rawValue = localStorage.getItem(CART_STORAGE_KEY);
+
+  if (rawValue === null) {
+    return createEmptySnapshot();
+  }
+
+  try {
+    return normalizeSnapshot(JSON.parse(rawValue));
+  } catch {
+    localStorage.removeItem(CART_STORAGE_KEY);
+    return createEmptySnapshot();
+  }
 }
 
 // ПЕРЕНОС из 3.6: без изменений.
 export function writeCartSnapshot(cart) {
-  throw new Error("Перенесите writeCartSnapshot() из задания 3.6");
+  const snapshot = {
+    items: cart.items.map(({ productId, quantity }) => ({
+      productId,
+      quantity,
+    })),
+    promoCode: cart.promoCode,
+  };
+
+  localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(snapshot));
 }
